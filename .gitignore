@@ -8,3 +8,13 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Clés privées et secrets : ne jamais versionner
+*.key
+*.pem
+.env
+
+# Éditeurs / OS
+.idea/
+.vscode/
+.DS_Store

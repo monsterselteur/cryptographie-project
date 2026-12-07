@@ -1,19 +1,19 @@
 [project]
 name = "final-project"
 version = "0.1.0"
-description = "Add your description here"
+description = "Messagerie sécurisée hybride (RSA-OAEP, AES-GCM, RSA-PSS, ECDHE) - projet 8INF874"
 readme = "README.md"
 authors = [
     { name = "AUMOND Hugo", email = "hugo.aumond03@gmail.com" }
 ]
-requires-python = ">=3.14"
+requires-python = ">=3.10"
 dependencies = [
     "cryptography>=41.0",
 ]
 
-[project.scripts]
-final-project = "final_project:main"
-
 [build-system]
 requires = ["uv_build>=0.12.13,<0.13.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "securemsg"

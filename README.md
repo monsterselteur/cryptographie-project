@@ -1,12 +1,23 @@
 # Messagerie sécurisée hybride — 8INF874
 
-Implémentation (Python 3.10+, bibliothèque `cryptography`) du projet 1 du cours, tel que décrit dans `proposition_projet.pdf`.
+Implémentation (Python 3.10+, bibliothèque `cryptography`) du projet 1 du cours, tel que décrit dans [`docs/proposition_projet.pdf`](docs/proposition_projet.pdf) (énoncé : [`docs/Projets_de_session.pdf`](docs/Projets_de_session.pdf)).
 
 ```
-pip install -r requirements.txt
-python -m unittest discover -v      # 33 tests (propriétés de sécurité + attaques)
-python demo.py                      # démonstration commentée des attaques
-python bench.py --out results.md    # mesures de coût (voir results.md)
+uv sync                                          # installe le projet et ses dépendances
+uv run python -m unittest discover -v            # 33 tests (propriétés de sécurité + attaques)
+uv run python scripts/demo.py                    # démonstration commentée des attaques
+uv run python scripts/bench.py --out docs/results.md   # mesures de coût
+```
+
+Sans `uv` : `pip install -e .` puis les mêmes commandes sans le préfixe `uv run`.
+
+## Structure du dépôt
+
+```
+src/securemsg/   code de la messagerie (paquet installable)
+tests/           tests des propriétés de sécurité et des attaques
+scripts/         demo.py (démonstration) et bench.py (mesures)
+docs/            proposition, énoncé du cours et résultats des mesures
 ```
 
 ## Architecture
@@ -21,12 +32,12 @@ python bench.py --out results.md    # mesures de coût (voir results.md)
 
 | Fichier | Rôle |
 |---|---|
-| `securemsg/crypto.py` | Primitives : RSA-OAEP, RSA-PSS, AES-256-GCM, X25519 + HKDF |
-| `securemsg/packet.py` | Format binaire, données signées et AAD, prekeys signées |
-| `securemsg/client.py` | Sessions, rotation, vérifications à la réception |
-| `securemsg/replay.py` | Fenêtre glissante anti-rejeu (64 compteurs par défaut) |
-| `securemsg/relay.py` | Serveur intermédiaire ; ne détient aucun secret |
-| `securemsg/keystore.py` | Clé privée RSA chiffrée sur disque (scrypt + AES-GCM, mode 0600) |
+| `src/securemsg/crypto.py` | Primitives : RSA-OAEP, RSA-PSS, AES-256-GCM, X25519 + HKDF |
+| `src/securemsg/packet.py` | Format binaire, données signées et AAD, prekeys signées |
+| `src/securemsg/client.py` | Sessions, rotation, vérifications à la réception |
+| `src/securemsg/replay.py` | Fenêtre glissante anti-rejeu (64 compteurs par défaut) |
+| `src/securemsg/relay.py` | Serveur intermédiaire ; ne détient aucun secret |
+| `src/securemsg/keystore.py` | Clé privée RSA chiffrée sur disque (scrypt + AES-GCM, mode 0600) |
 
 Le relais est volontairement modélisé comme un attaquant : `wire_log` (écoute), `inject()` (rejeu/injection), `interceptor` (modification).
 
@@ -67,7 +78,7 @@ Autres attaques couvertes par les tests : falsification (test exhaustif d'un bit
 * **Rotation** : nouvelle session (`session_id`, clé AES, compteur à 0) après N messages ou T secondes (`rotate_after_messages`, `rotate_after_seconds`). À la réception de la nouvelle session, la clé de l'ancienne est effacée ; sa fenêtre anti-rejeu est conservée pour que les rejeux restent détectés.
 * **Mode ECDHE** (`mode=MODE_ECDHE`) : le destinataire dépose des prekeys X25519 signées (RSA-PSS) sur le relais ; l'expéditeur en consomme une, génère une clé éphémère et dérive la clé AES. Le destinataire efface la clé privée de la prekey dès le premier message traité, et l'expéditeur ne conserve jamais sa clé éphémère.
 
-### Résultats mesurés (RSA-3072, voir `results.md`)
+### Résultats mesurés (RSA-3072, voir [`docs/results.md`](docs/results.md))
 
 | | RSA-OAEP | ECDHE |
 |---|---:|---:|

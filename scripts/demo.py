@@ -1,6 +1,6 @@
 """Démonstration commentée : fonctionnement normal puis attaques.
 
-Usage : python demo.py
+Usage : uv run python scripts/demo.py
 """
 
 from __future__ import annotations

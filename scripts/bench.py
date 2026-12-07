@@ -1,6 +1,6 @@
 """Banc d'essai : coût en temps et en taille de RSA-OAEP vs ECDHE, et de la rotation.
 
-Usage : python bench.py [--bits 3072] [--iters 20] [--out results.md]
+Usage : uv run python scripts/bench.py [--bits 3072] [--iters 20] [--out docs/results.md]
 
 Trois mesures :
   A. Établissement d'une session (1er paquet) : expéditeur + destinataire.
