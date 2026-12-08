@@ -94,6 +94,66 @@ Constats :
 * ECDHE économise ~336 o par établissement et ~1,6 ms côté destinataire, mais exige des prekeys (infrastructure et épuisement possible → `NoPrekeyAvailableError`, sans repli silencieux vers RSA).
 * **La rotation seule n'apporte pas la confidentialité persistante en mode RSA** : la clé RSA du destinataire permet de rouvrir *toutes* les sessions passées (démontré dans `test_forward_secrecy_after_rsa_key_compromise` et la démo). Elle ne fait que limiter le volume de données sous une même clé. Seul ECDHE avec effacement des clés éphémères offre la confidentialité persistante.
 
+## Démonstration commentée : `scripts/demo.py`
+
+```
+uv run python scripts/demo.py
+```
+
+Le script génère trois identités (Alice, Bob, Mallory), les branche sur un même relais, puis déroule 9 scénarios. Il affiche `[REJETÉ]` ou `[ACCEPTÉ]` avec le type d'exception pour chaque tentative. Les clés RSA sont en 2048 bits pour que la démo reste rapide. Les identifiants de session et les empreintes changent à chaque exécution, mais les verdicts sont toujours les mêmes.
+
+**Mise en place** : Alice utilise `rotate_after_messages=3` (une nouvelle clé de session tous les 3 messages). Mallory est un utilisateur inscrit comme les autres, et c'est elle qui joue l'attaquant. Le relais est lui aussi considéré comme hostile : `wire_log` permet d'espionner et `inject()` de rejouer ou d'injecter des paquets.
+
+| # | Scénario | Ce que fait l'attaquant | Verdict | Défense en cause |
+|---|---|---|---|---|
+| 1 | Échange normal | rien (fonctionnement nominal) | 3 messages reçus | tout le protocole |
+| 2 | **Rejeu** | retransmet 2 fois un paquet intercepté | `ReplayError` ×2 | fenêtre anti-rejeu |
+| 3 | Falsification du contenu | inverse 1 bit dans la partie chiffrée | `InvalidSignatureError` | RSA-PSS (puis tag GCM) |
+| 4 | Falsification des métadonnées | change le compteur du paquet | `InvalidSignatureError` | RSA-PSS (puis AAD GCM) |
+| 5 | Usurpation | signe avec sa clé en se disant « Alice » | `InvalidSignatureError` | clé publique d'Alice épinglée |
+| 6 | Redirection | le relais livre à Mallory un paquet pour Bob | `WrongRecipientError` | champ destinataire authentifié |
+| 7 | Rotation | (observation) | 6 paquets sous 2 sessions | `rotate_after_messages` |
+| 8 | Confidentialité persistante | (observation, mode ECDHE) | prekey effacée | ECDHE à usage unique |
+| 9 | Contre-exemple RSA-OAEP | vol de la clé RSA de Bob | message ancien relu | absence de FS en mode RSA |
+
+### 1. Échange normal
+
+Alice envoie trois messages à Bob. Le script affiche l'empreinte SHA-256 de la clé de Bob, la valeur qu'on comparerait hors bande pour valider une identité. Bob appelle `poll()` et reçoit les trois messages avec leurs compteurs 0, 1 et 2.
+
+Le script montre aussi les premiers octets du paquet tel que le relais le voit : `534d5347` (`SMSG`), la version, le mode, puis « alice » et « bob » **en clair**. Le contenu et la clé AES sont illisibles pour le relais, mais pas les métadonnées (voir « Limites assumées »).
+
+### 2. Rejeu (la menace principale)
+
+Mallory prend le paquet de compteur 1, déjà livré, et le fait réinjecter deux fois par le relais. Le paquet est authentique : sa signature est valide et son horodatage est récent. Seule la fenêtre anti-rejeu le rejette (`compteur 1 déjà reçu (rejeu)`), les deux fois. Aucune des deux tentatives ne produit un message affiché deux fois.
+
+### 3. Falsification du contenu
+
+Alice envoie « Virement de 100 $ » et le script inverse un bit près de la fin du paquet, dans la zone nonce/ciphertext. Le paquet est rejeté par `InvalidSignatureError`. La signature est vérifiée avant le déchiffrement, donc c'est elle qui intervient en premier, et AES-GCM n'est même pas appelé. Le tag GCM reste une seconde barrière, utile si la signature était valide mais le contenu incohérent.
+
+### 4. Falsification des métadonnées
+
+Le script reconstruit le paquet suivant avec `counter + 9`. Cette modification permettrait d'essayer de contourner la fenêtre anti-rejeu, ou de désordonner les messages. Le compteur fait partie des données signées et de l'AAD, donc la signature ne correspond plus et le paquet est rejeté. Cela montre que le compteur ne peut pas être manipulé sans clé privée d'Alice.
+
+### 5. Usurpation d'identité
+
+Mallory connaît la clé publique de Bob (`pin_contact`) et fabrique donc un paquet chiffré valide pour lui. Elle remplace ensuite l'expéditeur par `alice`. Bob vérifie la signature avec la clé **épinglée d'Alice** : le paquet a été signé avec la clé de Mallory, il est rejeté. Chiffrer vers Bob ne demande aucun secret, c'est pourquoi la signature est indispensable.
+
+### 6. Redirection par un relais malveillant
+
+Le relais remet à Mallory un paquet destiné à Bob. Elle ne pourrait de toute façon pas le lire, mais le client refuse même de le traiter : `WrongRecipientError`. Le destinataire fait partie de l'en-tête signé, donc le relais ne peut pas le réécrire pour faire passer le paquet pour un autre.
+
+### 7. Rotation des clés de session
+
+Les 6 paquets envoyés par Alice jusqu'ici se répartissent en 2 sessions (3 messages chacune), avec un `session_id` différent. À partir du 4e message, Alice a donc négocié une nouvelle clé AES. Une fuite de la clé d'une session ne compromet que les messages de cette session.
+
+### 8. Confidentialité persistante (mode ECDHE)
+
+Une nouvelle paire Alice/Bob est créée avec `MODE_ECDHE`. Bob publie 5 prekeys signées, Alice en consomme une, et Bob déchiffre le message. Le script vérifie ensuite que l'identifiant de la prekey utilisée **n'est plus dans** `b2._prekeys` : Bob a effacé la clé privée X25519 correspondante. La conclusion affichée n'est pas calculée par le script, elle découle de cette vérification : sans cette clé, un vol ultérieur de la clé RSA ne permet pas de retrouver la clé AES. Le test `test_forward_secrecy_after_rsa_key_compromise` couvre le même cas dans les deux modes.
+
+### 9. Contre-exemple : RSA-OAEP sans confidentialité persistante
+
+Le script reprend le **premier paquet de la section 1** (mode RSA) et utilise la clé privée RSA de Bob, comme le ferait un attaquant qui l'aurait volée plus tard. Il déchiffre le blob RSA-OAEP (le label est le `session_id`), obtient la clé AES, puis relit « Salut Bob ! ». Cette comparaison avec le scénario 8 justifie l'extension ECDHE : en mode RSA, la rotation limite la quantité de données par clé mais ne protège pas les anciennes sessions.
+
 ## Limites assumées
 
 * Le premier paquet d'une session transporte la clé ; s'il est perdu ou arrive après les suivants, ceux-ci sont rejetés (`UnknownSessionError`). Un vrai système ajouterait des accusés de réception ou renverrait `key_material`.
