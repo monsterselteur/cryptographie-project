@@ -16,9 +16,11 @@ Sans `uv` : `pip install -e .` puis les mêmes commandes sans le préfixe `uv ru
 ```
 src/securemsg/   code de la messagerie (paquet installable)
 tests/           tests des propriétés de sécurité et des attaques
-scripts/         demo.py (démonstration) et bench.py (mesures)
-docs/            proposition, énoncé du cours et résultats des mesures
+scripts/         demo.py (démonstration), bench.py (mesures), build_presentation.py
+docs/            proposition, énoncé du cours, résultats des mesures et presentation.pptx
 ```
+
+La présentation se régénère avec `uv run --with python-pptx python scripts/build_presentation.py` (`python-pptx` n'est pas une dépendance du projet).
 
 ## Architecture
 
